@@ -10,7 +10,7 @@ use std::os::unix::io::{AsRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glutin::config::Config as GlutinConfig;
 use glutin::display::GetGlDisplay;
@@ -49,6 +49,8 @@ use crate::logging::LOG_TARGET_IPC_CONFIG;
 use crate::message_bar::{Message, MessageBuffer, MessageType};
 use crate::scheduler::Scheduler;
 use crate::{input, renderer};
+
+const TITLE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 
 #[cfg(not(windows))]
 fn foreground_process_name(master_fd: RawFd, shell_pid: u32) -> Option<String> {
@@ -97,6 +99,7 @@ struct TerminalTab {
     message_buffer: MessageBuffer,
     cursor_blink_timed_out: bool,
     prev_bell_cmd: Option<Instant>,
+    last_title_check: Instant,
     inline_search_state: InlineSearchState,
     search_state: SearchState,
     #[cfg(not(windows))]
@@ -163,6 +166,7 @@ impl TerminalTab {
             custom_title: None,
             cursor_blink_timed_out: false,
             prev_bell_cmd: None,
+            last_title_check: Instant::now(),
             inline_search_state: Default::default(),
             message_buffer: Default::default(),
             search_state: Default::default(),
@@ -197,6 +201,12 @@ impl TerminalTab {
     }
 
     fn refresh_detected_title(&mut self, config: &UiConfig) -> bool {
+
+        if self.last_title_check.elapsed() < TITLE_CHECK_INTERVAL {
+            return false;
+        }
+        self.last_title_check = Instant::now();
+
         let detected_title = Self::detected_title(
             #[cfg(not(windows))]
             self.master_fd,
