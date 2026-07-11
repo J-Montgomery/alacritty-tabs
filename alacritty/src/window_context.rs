@@ -933,6 +933,24 @@ impl WindowContext {
 
                 // Continue to process all pending events.
             },
+            WinitEvent::UserEvent(Event {
+                tab_id,
+                payload: EventType::Terminal(TerminalEvent::Title(_)),
+                ..
+            }) if self.event_queue.last().is_some_and(|queued| {
+                matches!(
+                    queued,
+                    WinitEvent::UserEvent(Event {
+                        tab_id: queued_tab_id,
+                        payload: EventType::Terminal(TerminalEvent::Title(_)),
+                        ..
+                    }) if *queued_tab_id == tab_id
+                )
+            }) =>
+            {
+                *self.event_queue.last_mut().unwrap() = event;
+                return;
+            },
             event => {
                 self.event_queue.push(event);
                 return;
