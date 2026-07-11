@@ -2,6 +2,7 @@
 
 use std::ops::{Index, IndexMut, Range};
 use std::sync::Arc;
+use std::time::Instant;
 use std::{cmp, mem, ptr, slice, str};
 
 #[cfg(feature = "serde")]
@@ -40,6 +41,8 @@ pub const MIN_SCREEN_LINES: usize = 1;
 
 /// Max size of the window title stack.
 const TITLE_STACK_MAX_DEPTH: usize = 4096;
+
+const TITLE_THROTTLE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Default semantic escape characters.
 pub const SEMANTIC_ESCAPE_CHARS: &str = ",│`|:\"' ()[]{}<>\t";
@@ -312,6 +315,8 @@ pub struct Term<T> {
     /// Current title of the window.
     title: Option<String>,
 
+    last_title_update: Instant,
+
     /// Stack of saved window titles. When a title is popped from this stack, the `title` for the
     /// term is set.
     title_stack: Vec<Option<String>>,
@@ -440,6 +445,7 @@ impl<T> Term<T> {
             is_focused: Default::default(),
             selection: Default::default(),
             title: Default::default(),
+            last_title_update: Instant::now(),
             mode: Default::default(),
         }
     }
@@ -2222,6 +2228,11 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Setting title to '{title:?}'");
 
         self.title.clone_from(&title);
+
+        if self.last_title_update.elapsed() < TITLE_THROTTLE_INTERVAL {
+            return;
+        }
+        self.last_title_update = Instant::now();
 
         let title_event = match title {
             Some(title) => Event::Title(title),
