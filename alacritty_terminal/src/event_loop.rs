@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use log::error;
 use polling::{Event as PollingEvent, Events, PollMode, Poller};
@@ -106,12 +106,13 @@ where
         state: &mut State,
         buf: &mut [u8],
         mut writer: Option<&mut X>,
-    ) -> io::Result<()>
+    ) -> io::Result<bool>
     where
         X: Write,
     {
         let mut unprocessed = 0;
         let mut processed = 0;
+        let mut saturated = false;
 
         // Reserve the next terminal lock for PTY reading.
         let _terminal_lease = Some(self.terminal.lease());
@@ -158,6 +159,7 @@ where
 
             // Assure we're not blocking the terminal too long unnecessarily.
             if processed >= MAX_LOCKED_READ {
+                saturated = true;
                 break;
             }
         }
@@ -167,7 +169,7 @@ where
             self.event_proxy.send_event(Event::Wakeup);
         }
 
-        Ok(())
+        Ok(saturated)
     }
 
     #[inline]
@@ -278,20 +280,29 @@ where
                             }
 
                             if event.readable {
-                                if let Err(err) = self.pty_read(&mut state, &mut buf, pipe.as_mut())
-                                {
-                                    // On Linux, a `read` on the master side of a PTY can fail
-                                    // with `EIO` if the client side hangs up.  In that case,
-                                    // just loop back round for the inevitable `Exited` event.
-                                    // This sucks, but checking the process is either racy or
-                                    // blocking.
-                                    #[cfg(target_os = "linux")]
-                                    if err.raw_os_error() == Some(libc::EIO) {
-                                        continue;
-                                    }
+                                match self.pty_read(&mut state, &mut buf, pipe.as_mut()) {
+                                    Ok(saturated) => {
+                                        // If the pty read is saturating our buffer,
+                                        // we need to back off and give the other threads
+                                        // scheduling time so the terminal doesn't lock up
+                                        if saturated {
+                                            std::thread::sleep(Duration::from_millis(1));
+                                        }
+                                    },
+                                    Err(err) => {
+                                        // On Linux, a `read` on the master side of a PTY can fail
+                                        // with `EIO` if the client side hangs up.  In that case,
+                                        // just loop back round for the inevitable `Exited` event.
+                                        // This sucks, but checking the process is either racy or
+                                        // blocking.
+                                        #[cfg(target_os = "linux")]
+                                        if err.raw_os_error() == Some(libc::EIO) {
+                                            continue;
+                                        }
 
-                                    error!("Error reading from PTY in event loop: {err}");
-                                    break 'event_loop;
+                                        error!("Error reading from PTY in event loop: {err}");
+                                        break 'event_loop;
+                                    },
                                 }
                             }
 
