@@ -32,29 +32,29 @@ use alacritty_terminal::index::{Column, Direction, Line, Point};
 use alacritty_terminal::selection::Selection;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{
-    self, LineDamageBounds, Term, TermDamage, TermMode, MIN_COLUMNS, MIN_SCREEN_LINES,
+    self, LineDamageBounds, MIN_COLUMNS, MIN_SCREEN_LINES, Term, TermDamage, TermMode,
 };
 use alacritty_terminal::vte::ansi::{CursorShape, NamedColor};
 
+use crate::config::UiConfig;
 use crate::config::debug::RendererPreference;
 use crate::config::font::Font;
 use crate::config::tabs::{TabBarEdge, TabBarStyle, TabFontStyle, TabPowerlineStyle};
 use crate::config::window::Dimensions;
 #[cfg(not(windows))]
 use crate::config::window::StartupMode;
-use crate::config::UiConfig;
 use crate::display::bell::VisualBell;
 use crate::display::color::{List, Rgb};
 use crate::display::content::{RenderableContent, RenderableCursor};
 use crate::display::cursor::IntoRects;
-use crate::display::damage::{damage_y_to_viewport_y, DamageTracker};
+use crate::display::damage::{DamageTracker, damage_y_to_viewport_y};
 use crate::display::hint::{HintMatch, HintState};
 use crate::display::meter::Meter;
 use crate::display::window::Window;
 use crate::event::{Event, EventType, Mouse, SearchState};
 use crate::message_bar::{MessageBuffer, MessageType};
 use crate::renderer::rects::{RenderLine, RenderLines, RenderRect};
-use crate::renderer::{self, platform, GlyphCache, Renderer};
+use crate::renderer::{self, GlyphCache, Renderer, platform};
 use crate::scheduler::{Scheduler, TimerId, Topic};
 use crate::string::{ShortenDirection, StrShortener};
 
@@ -1466,11 +1466,8 @@ impl Display {
         let default_bar_bg = config.colors.primary.background * 0.8;
         let bar_bg = config.tabs.tab_bar_background.unwrap_or(default_bar_bg);
         let translucent_alpha = tab_bar_background_alpha(config.window_opacity());
-        let rendered_bar_bg = if config.window_opacity() < 1.0 {
-            darken_rgb(bar_bg, 0.5)
-        } else {
-            bar_bg
-        };
+        let rendered_bar_bg =
+            if config.window_opacity() < 1.0 { darken_rgb(bar_bg, 0.5) } else { bar_bg };
         let visible_bar_bg =
             blend_rgb(config.colors.primary.background, rendered_bar_bg, translucent_alpha);
         let active_fg =
@@ -1479,11 +1476,8 @@ impl Display {
             config.tabs.active_tab_background.unwrap_or(config.colors.footer_bar_background());
         let inactive_fg =
             config.tabs.inactive_tab_foreground.unwrap_or(config.colors.primary.foreground);
-        let default_inactive_bg = if config.window_opacity() < 1.0 {
-            darken_rgb(bar_bg, 0.82)
-        } else {
-            bar_bg
-        };
+        let default_inactive_bg =
+            if config.window_opacity() < 1.0 { darken_rgb(bar_bg, 0.82) } else { bar_bg };
         let inactive_bg = config.tabs.inactive_tab_background.unwrap_or(default_inactive_bg);
 
         let y = size_info.cell_height().mul_add(line as f32, size_info.padding_y()) as i32;
@@ -1510,11 +1504,7 @@ impl Display {
                     break;
                 }
 
-                let tab_bg = if *active {
-                    active_bg
-                } else {
-                    inactive_bg
-                };
+                let tab_bg = if *active { active_bg } else { inactive_bg };
                 let rendered_tab_bg = if *active {
                     tab_bg
                 } else {
@@ -1526,7 +1516,11 @@ impl Display {
                         if *active {
                             active_bg
                         } else {
-                            blend_rgb(config.colors.primary.background, inactive_bg, translucent_alpha)
+                            blend_rgb(
+                                config.colors.primary.background,
+                                inactive_bg,
+                                translucent_alpha,
+                            )
                         }
                     })
                     .unwrap_or(visible_bar_bg);
@@ -1605,7 +1599,11 @@ impl Display {
                         if *active {
                             active_bg
                         } else {
-                            blend_rgb(config.colors.primary.background, inactive_bg, translucent_alpha)
+                            blend_rgb(
+                                config.colors.primary.background,
+                                inactive_bg,
+                                translucent_alpha,
+                            )
                         }
                     })
                     .unwrap_or(visible_bar_bg);
@@ -1912,11 +1910,7 @@ fn trailing_powerline_separator(style: TabPowerlineStyle) -> char {
 }
 
 fn tab_bar_background_alpha(window_opacity: f32) -> f32 {
-    if window_opacity >= 1.0 {
-        1.0
-    } else {
-        (window_opacity * 0.35).clamp(0.08, 0.35)
-    }
+    if window_opacity >= 1.0 { 1.0 } else { (window_opacity * 0.35).clamp(0.08, 0.35) }
 }
 
 fn blend_rgb(lhs: Rgb, rhs: Rgb, factor: f32) -> Rgb {
@@ -1957,7 +1951,14 @@ fn add_slanted_separator_rects(
     for strip in 0..strip_count {
         let progress = (strip as f32 + 0.5) / strip_count as f32;
         let boundary = x + (1.0 - progress) * width;
-        add_antialiased_strip(rects, x, y + strip as f32 * strip_height, boundary, strip_height, left_color);
+        add_antialiased_strip(
+            rects,
+            x,
+            y + strip as f32 * strip_height,
+            boundary,
+            strip_height,
+            left_color,
+        );
         add_antialiased_strip(
             rects,
             boundary,
@@ -1987,7 +1988,14 @@ fn add_antialiased_strip(
     let right_partial = right.fract() > f32::EPSILON;
 
     if left_floor == right_floor {
-        rects.push(RenderRect::new(left_floor, y, 1.0, height, color, (right - left).clamp(0.0, 1.0)));
+        rects.push(RenderRect::new(
+            left_floor,
+            y,
+            1.0,
+            height,
+            color,
+            (right - left).clamp(0.0, 1.0),
+        ));
         return;
     }
 

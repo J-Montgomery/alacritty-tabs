@@ -201,7 +201,6 @@ impl TerminalTab {
     }
 
     fn refresh_detected_title(&mut self, config: &UiConfig) -> bool {
-
         if self.last_title_check.elapsed() < TITLE_CHECK_INTERVAL {
             return false;
         }
@@ -496,7 +495,8 @@ impl WindowContext {
             Ok(tab) => tab,
             Err(err) if options.terminal_options.working_directory.is_some() => {
                 log::warn!(
-                    "Retrying tab creation without inherited working directory after error: {err:?}"
+                    "Retrying tab creation without inherited working directory after error: \
+                     {err:?}"
                 );
                 let fallback_options = WindowOptions::default();
                 TerminalTab::new(
