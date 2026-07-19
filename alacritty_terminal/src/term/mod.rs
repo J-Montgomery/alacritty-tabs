@@ -1043,6 +1043,28 @@ impl<T> Term<T> {
         trace!("Setting keyboard mode to {new_mode:?}");
         self.mode |= new_mode;
     }
+
+    // Reinitialize the terminal without destroying scrollback
+    pub fn soft_reset_modes(&mut self)
+    where
+        T: EventListener,
+    {
+        if self.mode.contains(TermMode::ALT_SCREEN) {
+            mem::swap(&mut self.grid, &mut self.inactive_grid);
+        }
+
+        self.active_charset = Default::default();
+        self.cursor_style = None;
+        self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.keyboard_mode_stack = Default::default();
+        self.inactive_keyboard_mode_stack = Default::default();
+
+        self.mode &= TermMode::VI;
+        self.mode.insert(TermMode::default());
+
+        self.event_proxy.send_event(Event::CursorBlinkingChange);
+        self.mark_fully_damaged();
+    }
 }
 
 impl<T> Dimensions for Term<T> {

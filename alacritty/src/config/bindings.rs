@@ -259,6 +259,9 @@ pub enum Action {
     /// Start a backward buffer search.
     SearchBackward,
 
+    // Reset the current terminal modes.
+    ResetTerminal,
+
     /// No action.
     None,
 }
@@ -578,7 +581,8 @@ fn common_keybindings() -> Vec<KeyBinding> {
         "w",        ModifiersState::CONTROL | ModifiersState::SHIFT;                                     Action::CloseTab;
         ".",        ModifiersState::CONTROL | ModifiersState::SHIFT;                                     Action::MoveTabForward;
         ",",        ModifiersState::CONTROL | ModifiersState::SHIFT;                                     Action::MoveTabBackward;
-        "t",        ModifiersState::CONTROL | ModifiersState::SHIFT | ModifiersState::ALT;              Action::SetTabTitle;
+        "t",        ModifiersState::CONTROL | ModifiersState::SHIFT | ModifiersState::ALT;               Action::SetTabTitle;
+        Delete,     ModifiersState::CONTROL | ModifiersState::SHIFT;                                      Action::ResetTerminal;
     )
 }
 
